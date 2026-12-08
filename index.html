@@ -975,6 +975,16 @@ function formatBirth(iso) {
   return `${m[1]}.${m[2]}.${m[3]}.`;
 }
 
+// 만 나이 (기준일 기본값: 오늘). 생년월일을 해석할 수 없으면 빈 문자열
+function calcAge(birth, today = new Date()) {
+  const m = /^(\d{4})[-.]\s*(\d{1,2})[-.]\s*(\d{1,2})\.?$/.exec((birth || '').trim());
+  if (!m) return '';
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const beforeBirthday = today.getMonth() + 1 < mo || (today.getMonth() + 1 === mo && today.getDate() < d);
+  const age = today.getFullYear() - y - (beforeBirthday ? 1 : 0);
+  return age >= 0 ? age : '';
+}
+
 function isLeapYear(y) {
   return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
 }
@@ -2362,7 +2372,7 @@ function openRecommendPrint(rec, data) {
     <td class="lbl">생년<br>월일</td>
     <td style="text-align:center">${formatBirth(rec.birth)}</td>
     <td class="lbl">연 &nbsp; 령</td>
-    <td colspan="2">만 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 세</td>
+    <td colspan="2">만 &nbsp;&nbsp;${calcAge(rec.birth) || '&nbsp;&nbsp;&nbsp;'}&nbsp;&nbsp; 세</td>
   </tr>
   <tr>
     <td class="lbl">생활<br>근거지</td>
