@@ -2332,8 +2332,8 @@ function openRecommendPrint(rec, data) {
   .lbl { font-weight:bold; text-align:center; white-space:nowrap; }
   .title-cell { text-align:center; font-size:14pt; font-weight:bold; letter-spacing:4px; padding:9px 4px; }
   .footer { margin-top:14px; text-align:center; font-size:10pt; line-height:2.2; }
-  .footer-sign { display:flex; justify-content:space-between; margin-top:30px; font-size:13pt; font-weight:bold; padding:0 30px; }
-  .footer-recipient { text-align:center; font-size:14pt; font-weight:bold; margin-top:24px; }
+  .footer-sign { display:flex; justify-content:flex-end; gap:25mm; margin-top:24px; font-size:14pt; padding-right:14mm; }
+  .footer-recipient { text-align:left; font-size:15pt; font-weight:bold; margin-top:36px; padding-left:8mm; }
   @media print { body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
 </style>
 </head><body>
@@ -2427,9 +2427,10 @@ function openRecommendPrint(rec, data) {
   ${year} &nbsp; 년 &nbsp;&nbsp;&nbsp; 월 &nbsp;&nbsp;&nbsp; 일
 </div>
 <div class="footer-sign">
-  <span>추천자 &nbsp;&nbsp;&nbsp; 전주기전여자고등학교장</span>
-  <span>전북특별자치도교육감 &nbsp; 귀하</span>
+  <span>추천자</span>
+  <span>전주기전여자고등학교장</span>
 </div>
+<div class="footer-recipient">전북특별자치도교육감 &nbsp;귀하</div>
 </body></html>`;
 
   const win = window.open('', '_blank', 'width=820,height=1000');
