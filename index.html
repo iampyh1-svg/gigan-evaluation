@@ -844,6 +844,13 @@
         <div class="action-bar">
           <h2 style="font-size:17px;margin:0">인력풀 추천서 현황</h2>
         </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+          <label for="recDate" style="margin:0;font-weight:600">추천일</label>
+          <input type="date" id="recDate" style="width:auto">
+          <button class="btn btn-primary" style="padding:8px 16px;font-size:13px" onclick="saveRecDate()">추천일 저장</button>
+          <span id="recDateStatus" style="font-size:13px;color:var(--muted)"></span>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:14px">추천서 하단 날짜·만 나이·총 경력 자동 계산의 기준일입니다. 날짜를 지우고 저장하면 오늘 기준이 됩니다.</div>
         <div id="recommendTableWrap"></div>
       </div>
     </div>
@@ -871,10 +878,6 @@
         <div class="form-group">
           <label>인사위원회 심사 내부결재 공문번호</label>
           <input type="text" id="committeeDocnum" placeholder="예: ○○고-100(2025. 12. 1.)">
-        </div>
-        <div class="form-group">
-          <label>추천일 <span style="font-size:11px;color:var(--muted)">(추천서 날짜·만 나이·총 경력의 기준일, 비워두면 오늘 기준)</span></label>
-          <input type="date" id="recDate">
         </div>
         <button class="btn btn-primary" onclick="saveSettings()">저장</button>
         <div class="divider"></div>
@@ -1684,7 +1687,7 @@ function renderAdmin() {
   document.getElementById('evalYear').value = data.evalYear;
   document.getElementById('principalName').value = data.principalName || '';
   document.getElementById('committeeDocnum').value = data.committeeDocnum || '';
-  document.getElementById('recDate').value = data.recDate || '';
+  showRecDate();
   renderStats(data);
   renderSummaryTable(data);
   renderDetailFilters(data);
@@ -2510,17 +2513,34 @@ async function saveSettings() {
   const year = document.getElementById('evalYear').value.trim();
   const principal = document.getElementById('principalName').value.trim();
   const committeeDocnum = document.getElementById('committeeDocnum').value.trim();
-  const recDate = document.getElementById('recDate').value;
-  const base = { eval_year: year || '2026', principal_name: principal, committee_docnum: committeeDocnum };
-  let { error } = await sb.from('app_settings').update({ ...base, rec_date: recDate || null }).eq('id', 1);
-  // DB에 rec_date 컬럼이 아직 없으면 나머지 설정만 저장하고 알려준다
-  const noRecDateColumn = !!error && /rec_date/.test(error.message);
-  if (noRecDateColumn) ({ error } = await sb.from('app_settings').update(base).eq('id', 1));
+  const { error } = await sb.from('app_settings')
+    .update({ eval_year: year || '2026', principal_name: principal, committee_docnum: committeeDocnum })
+    .eq('id', 1);
   if (error) { alert('저장 실패: ' + error.message); return; }
   await refreshSettings();
-  alert(noRecDateColumn
-    ? '추천일을 제외한 설정이 저장되었습니다.\n추천일을 저장하려면 Supabase에서 rec_date 컬럼 추가 SQL을 먼저 실행해주세요.'
-    : '저장되었습니다.');
+  alert('저장되었습니다.');
+}
+
+// 추천서 현황 탭의 추천일 입력칸에 현재 저장된 값을 표시
+function showRecDate() {
+  document.getElementById('recDate').value = appData.recDate || '';
+  document.getElementById('recDateStatus').textContent =
+    appData.recDate ? `적용 중: ${formatBirth(appData.recDate)}` : '미지정 (오늘 기준)';
+}
+
+async function saveRecDate() {
+  const recDate = document.getElementById('recDate').value;
+  const { data, error } = await sb.from('app_settings').update({ rec_date: recDate || null }).eq('id', 1).select();
+  if (error) {
+    alert(/rec_date/.test(error.message)
+      ? '추천일을 저장하려면 Supabase에서 rec_date 컬럼 추가 SQL을 먼저 실행해주세요.'
+      : '저장 실패: ' + error.message);
+    return;
+  }
+  if (!data || data.length === 0) { alert('저장되지 않았습니다. 관리자 권한(로그인 상태)을 확인해주세요.'); return; }
+  await refreshSettings();
+  showRecDate();
+  alert('추천일이 저장되었습니다.');
 }
 
 async function clearAllData() {
