@@ -608,11 +608,11 @@
       <div id="contractRangeGroup" style="display:none;grid-template-columns:1fr 1fr;gap:12px">
         <div class="form-group">
           <label>계약 시작일</label>
-          <input type="date" id="rec_contract_start" onchange="syncFirstCareerFromContract()">
+          <input type="date" id="rec_contract_start" onchange="syncFirstCareerFromContract(); updateCareerTotal()">
         </div>
         <div class="form-group">
           <label>계약 종료일</label>
-          <input type="date" id="rec_contract_end" onchange="syncFirstCareerFromContract()">
+          <input type="date" id="rec_contract_end" onchange="syncFirstCareerFromContract(); updateCareerTotal()">
         </div>
       </div>
       <div class="form-group">
@@ -651,6 +651,8 @@
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;flex-wrap:wrap">
         <input type="number" id="rec_exp_y" placeholder="0" min="0" style="width:70px;text-align:center"> <span>년</span>
         <input type="number" id="rec_exp_m" placeholder="0" min="0" max="11" style="width:70px;text-align:center"> <span>월</span>
+        <button type="button" id="rec_exp_calc_btn" class="btn btn-secondary" style="padding:6px 12px;font-size:12px" onclick="updateCareerTotal()">근무기간으로 다시 계산</button>
+        <div id="rec_exp_hint" style="width:100%;font-size:12px;color:var(--muted)"></div>
       </div>
 
       <div class="divider"></div>
@@ -665,7 +667,7 @@
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
           <div class="form-group" style="margin-bottom:0">
             <label>근무 시작일 <span style="font-size:11px;color:var(--muted)">(다년 계약 시 수정)</span></label>
-            <input type="date" id="rec_from1">
+            <input type="date" id="rec_from1" onchange="updateCareerTotal()">
           </div>
           <div class="form-group" style="margin-bottom:0">
             <label>근무 종료일 <span style="font-size:11px;color:var(--muted)">(계약기간과 동일)</span></label>
@@ -682,11 +684,11 @@
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
           <div class="form-group" style="margin-bottom:0">
             <label>근무 시작일</label>
-            <input type="date" id="rec_from2">
+            <input type="date" id="rec_from2" onchange="updateCareerTotal()">
           </div>
           <div class="form-group" style="margin-bottom:0">
             <label>근무 종료일</label>
-            <input type="date" id="rec_to2">
+            <input type="date" id="rec_to2" onchange="updateCareerTotal()">
           </div>
         </div>
       </div>
@@ -699,11 +701,11 @@
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
           <div class="form-group" style="margin-bottom:0">
             <label>근무 시작일</label>
-            <input type="date" id="rec_from3">
+            <input type="date" id="rec_from3" onchange="updateCareerTotal()">
           </div>
           <div class="form-group" style="margin-bottom:0">
             <label>근무 종료일</label>
-            <input type="date" id="rec_to3">
+            <input type="date" id="rec_to3" onchange="updateCareerTotal()">
           </div>
         </div>
       </div>
@@ -870,6 +872,10 @@
           <label>인사위원회 심사 내부결재 공문번호</label>
           <input type="text" id="committeeDocnum" placeholder="예: ○○고-100(2025. 12. 1.)">
         </div>
+        <div class="form-group">
+          <label>추천일 <span style="font-size:11px;color:var(--muted)">(추천서 날짜·만 나이·총 경력의 기준일, 비워두면 오늘 기준)</span></label>
+          <input type="date" id="recDate">
+        </div>
         <button class="btn btn-primary" onclick="saveSettings()">저장</button>
         <div class="divider"></div>
         <div style="margin-bottom:12px">
@@ -1028,6 +1034,53 @@ function setRecommendationFormLocked(locked) {
   document.getElementById('rec_reset_btn').style.display = locked ? 'none' : '';
   document.getElementById('rec_draft_btn').style.display = locked ? 'none' : '';
   document.getElementById('rec_submit_btn').style.display = locked ? 'none' : '';
+  document.getElementById('rec_exp_calc_btn').style.display = locked ? 'none' : '';
+}
+
+// 추천일: 설정에 지정된 날짜, 없으면 오늘
+function getRecDate() {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(appData.recDate || '');
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+// 근무기간들의 총 경력 { y, m }. 추천일 이후는 제외, 30일을 1개월로 묶고 남는 날짜는 버린다.
+// 시작일·종료일이 모두 있는 기간이 하나도 없으면 null
+function calcCareerTotal(periods, refDate) {
+  const toDate = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
+  const addMonths = (date, n) => {
+    const lastDay = new Date(date.getFullYear(), date.getMonth() + n + 1, 0).getDate();
+    return new Date(date.getFullYear(), date.getMonth() + n, Math.min(date.getDate(), lastDay));
+  };
+  const filled = periods.filter(p => p.from && p.to);
+  if (!filled.length) return null;
+  let months = 0, days = 0;
+  filled.forEach(p => {
+    const start = toDate(p.from);
+    const to = toDate(p.to);
+    const end = to < refDate ? to : refDate;
+    if (end < start) return;
+    const next = new Date(end.getFullYear(), end.getMonth(), end.getDate() + 1); // 종료일 포함
+    let n = (next.getFullYear() - start.getFullYear()) * 12 + next.getMonth() - start.getMonth();
+    if (next.getDate() < start.getDate()) n--;
+    months += n;
+    days += Math.round((next - addMonths(start, n)) / 86400000);
+  });
+  months += Math.floor(days / 30);
+  return { y: Math.floor(months / 12), m: months % 12 };
+}
+
+// 입력된 근무기간으로 총 경력 칸을 채운다 (채운 뒤 직접 수정 가능)
+function updateCareerTotal() {
+  const periods = [1, 2, 3].map(n => ({
+    from: document.getElementById('rec_from' + n).value,
+    to: document.getElementById('rec_to' + n).value,
+  }));
+  const total = calcCareerTotal(periods, getRecDate());
+  if (!total) return;
+  document.getElementById('rec_exp_y').value = total.y;
+  document.getElementById('rec_exp_m').value = total.m;
 }
 
 // 기간제교원 경력 3곳의 근무기간이 서로 겹치는지 확인 (동시에 두 학교 근무는 불가능)
@@ -1061,6 +1114,7 @@ let appData = {
   evalYear: '2026',
   principalName: '',
   committeeDocnum: '',
+  recDate: '',
 };
 
 function loadData() { return appData; }
@@ -1126,6 +1180,7 @@ async function refreshSettings() {
   appData.evalYear = data.eval_year || '2026';
   appData.principalName = data.principal_name || '';
   appData.committeeDocnum = data.committee_docnum || '';
+  appData.recDate = data.rec_date || '';
 }
 
 async function refreshAll() {
@@ -1629,6 +1684,7 @@ function renderAdmin() {
   document.getElementById('evalYear').value = data.evalYear;
   document.getElementById('principalName').value = data.principalName || '';
   document.getElementById('committeeDocnum').value = data.committeeDocnum || '';
+  document.getElementById('recDate').value = data.recDate || '';
   renderStats(data);
   renderSummaryTable(data);
   renderDetailFilters(data);
@@ -2175,6 +2231,11 @@ function loadRecommendation() {
   });
   syncFirstCareerFromContract(); // 첫 번째 근무교의 근무기간은 항상 계약기간을 따르도록 마지막에 덮어쓴다
 
+  // 저장된 총 경력이 없을 때만 자동으로 채운다 (직접 고친 값은 유지)
+  if (!rec.submitted && !rec.expY && !rec.expM) updateCareerTotal();
+  document.getElementById('rec_exp_hint').textContent =
+    `추천일(${formatBirth(appData.recDate) || '미정: 오늘'}) 기준으로 아래 근무기간을 합산해 자동 입력됩니다. 근무교가 3곳을 넘으면 직접 고쳐주세요.`;
+
   setRecommendationFormLocked(!!rec.submitted && currentUserType === 'teacher');
 }
 
@@ -2362,7 +2423,7 @@ function openRecommendPrint(rec, data) {
     <td class="lbl">생년<br>월일</td>
     <td style="text-align:center">${formatBirth(rec.birth)}</td>
     <td class="lbl">연 &nbsp; 령</td>
-    <td colspan="2">만 &nbsp;&nbsp;${calcAge(rec.birth) || '&nbsp;&nbsp;&nbsp;'}&nbsp;&nbsp; 세</td>
+    <td colspan="2">만 &nbsp;&nbsp;${calcAge(rec.birth, getRecDate()) || '&nbsp;&nbsp;&nbsp;'}&nbsp;&nbsp; 세</td>
   </tr>
   <tr>
     <td class="lbl">생활<br>근거지</td>
@@ -2414,7 +2475,9 @@ function openRecommendPrint(rec, data) {
 
 <div class="footer">
   위 기간제교원은 근무평가결과 적격자로서(60점 이상), 인력풀 등재 승인을 요청합니다.<br>
-  ${year} &nbsp; 년 &nbsp;&nbsp;&nbsp; 월 &nbsp;&nbsp;&nbsp; 일
+  ${data.recDate
+    ? `${getRecDate().getFullYear()} &nbsp;년 &nbsp;${getRecDate().getMonth() + 1} &nbsp;월 &nbsp;${getRecDate().getDate()} &nbsp;일`
+    : `${year} &nbsp; 년 &nbsp;&nbsp;&nbsp; 월 &nbsp;&nbsp;&nbsp; 일`}
 </div>
 <div class="footer-sign">
   <span>추천자</span>
@@ -2447,12 +2510,17 @@ async function saveSettings() {
   const year = document.getElementById('evalYear').value.trim();
   const principal = document.getElementById('principalName').value.trim();
   const committeeDocnum = document.getElementById('committeeDocnum').value.trim();
-  const { error } = await sb.from('app_settings')
-    .update({ eval_year: year || '2026', principal_name: principal, committee_docnum: committeeDocnum })
-    .eq('id', 1);
+  const recDate = document.getElementById('recDate').value;
+  const base = { eval_year: year || '2026', principal_name: principal, committee_docnum: committeeDocnum };
+  let { error } = await sb.from('app_settings').update({ ...base, rec_date: recDate || null }).eq('id', 1);
+  // DB에 rec_date 컬럼이 아직 없으면 나머지 설정만 저장하고 알려준다
+  const noRecDateColumn = !!error && /rec_date/.test(error.message);
+  if (noRecDateColumn) ({ error } = await sb.from('app_settings').update(base).eq('id', 1));
   if (error) { alert('저장 실패: ' + error.message); return; }
   await refreshSettings();
-  alert('저장되었습니다.');
+  alert(noRecDateColumn
+    ? '추천일을 제외한 설정이 저장되었습니다.\n추천일을 저장하려면 Supabase에서 rec_date 컬럼 추가 SQL을 먼저 실행해주세요.'
+    : '저장되었습니다.');
 }
 
 async function clearAllData() {
