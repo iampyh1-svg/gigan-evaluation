@@ -1289,8 +1289,7 @@ async function openSignModal() {
   // 기존 서명 로드
   const { data: { user } } = await sb.auth.getUser();
   if (user) {
-    const { data: profile } = await sb.from('profiles').select('signature_base64').eq('id', user.id).maybeSingle();
-    const existing = profile?.signature_base64;
+    const existing = await fetchSignature(user.id);
     if (existing) {
       document.getElementById('signPreviewImg').src = existing;
       document.getElementById('signPreviewImg').style.display = 'block';
@@ -1347,9 +1346,15 @@ async function saveSignature() {
     btn.disabled = false; btn.textContent = '저장'; return;
   }
 
-  const { error } = await sb.from('profiles').update({ signature_base64: _pendingSignatureBase64 }).eq('id', user.id);
-  if (error) {
-    document.getElementById('signModalError').textContent = '저장 실패: ' + error.message;
+  // 서명은 로그인한 사람만 읽을 수 있는 signatures 테이블에 저장. 실제 저장된 행이 있는지까지 확인
+  const { data: saved, error } = await sb.from('signatures')
+    .upsert({ user_id: user.id, image: _pendingSignatureBase64, updated_at: new Date().toISOString() })
+    .select('user_id');
+  if (error || !saved?.length) {
+    const noTable = error && (error.code === 'PGRST205' || error.code === '42P01');
+    document.getElementById('signModalError').textContent = noTable
+      ? '서명 저장소가 아직 준비되지 않았습니다. 관리자에게 문의하세요.'
+      : '저장 실패: ' + (error?.message || '저장 권한이 없습니다. 다시 로그인한 뒤 시도해주세요.');
     document.getElementById('signModalError').style.display = 'block';
     btn.disabled = false; btn.textContent = '저장'; return;
   }
@@ -1369,7 +1374,8 @@ async function deleteSignature() {
   if (!confirm('등록된 서명을 삭제하시겠습니까?')) return;
   const { data: { user } } = await sb.auth.getUser();
   if (!user) return;
-  await sb.from('profiles').update({ signature_base64: null }).eq('id', user.id);
+  const { data: removed, error } = await sb.from('signatures').delete().eq('user_id', user.id).select('user_id');
+  if (error || !removed?.length) { alert('삭제 실패: ' + (error?.message || '삭제된 서명이 없습니다.')); return; }
   document.getElementById('signPreviewImg').style.display = 'none';
   document.getElementById('signPreviewPlaceholder').style.display = 'block';
   document.getElementById('signDeleteBtn').style.display = 'none';
@@ -2141,6 +2147,8 @@ async function removeEvaluator(id) {
   if (!confirm('이 인사위원의 배정을 해제하시겠습니까?\n(계정 자체는 삭제되지 않습니다.)')) return;
   const { error } = await sb.from('profiles').update({ name: null, role: null, committee_role: null }).eq('id', id);
   if (error) { alert('해제 실패: ' + error.message); return; }
+  // 계정이 다른 사람에게 다시 배정될 때 이전 서명이 남지 않도록 삭제
+  await sb.from('signatures').delete().eq('user_id', id);
   await refreshProfiles();
   renderEvaluatorMgmt(loadData());
 }
@@ -2703,12 +2711,16 @@ ${pages}
 }
 
 // ==================== 평가서 출력 ====================
+async function fetchSignature(userId) {
+  const { data, error } = await sb.from('signatures').select('image').eq('user_id', userId).maybeSingle();
+  if (error) console.error('서명 조회 실패', error);
+  return data?.image || null;
+}
+
 async function fetchSignatureForEvaluator(evaluatorName) {
-  // profiles에서 name이 일치하는 인사위원의 서명 조회
-  const profile = Object.values(appData._profileById || {}).find(p => p.name === evaluatorName && p.role === 'evaluator');
-  if (!profile) return null;
-  const { data } = await sb.from('profiles').select('signature_base64').eq('id', profile.id).maybeSingle();
-  return data?.signature_base64 || null;
+  // name이 일치하는 인사위원의 서명 조회
+  const profile = findProfileByNameAndRole(evaluatorName, 'evaluator');
+  return profile ? fetchSignature(profile.id) : null;
 }
 
 async function fetchRecForTeacher(teacherId) {
@@ -2752,11 +2764,7 @@ async function printEvalCurrent() {
   const rec = await fetchRecForTeacher(currentTeacher.id);
   // 현재 로그인한 인사위원 본인의 서명 직접 조회
   const { data: { user } } = await sb.auth.getUser();
-  let signature = null;
-  if (user) {
-    const { data: profileData } = await sb.from('profiles').select('signature_base64').eq('id', user.id).maybeSingle();
-    signature = profileData?.signature_base64 || null;
-  }
+  const signature = user ? await fetchSignature(user.id) : null;
   printEvalData(currentTeacher, tempEval, data, rec, signature);
 }
 
