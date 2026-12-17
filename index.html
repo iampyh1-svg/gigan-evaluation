@@ -2736,6 +2736,16 @@ async function fetchRecForTeacher(teacherId) {
       career1: data.career1 || {}, career2: data.career2 || {}, career3: data.career3 || {},
     };
   }
+  // 인사위원 계정은 추천서 원본을 읽을 수 없으므로, 평가서에 필요한 기본 정보(성별·생년월일·계약기간)만 서버 함수로 조회
+  const { data: basic, error: basicErr } = await sb.rpc('get_teacher_basic_info', { tid: teacherId });
+  if (basicErr) console.error('교사 기본 정보 조회 실패', basicErr);
+  const b = Array.isArray(basic) ? basic[0] : basic;
+  if (b) {
+    return {
+      teacherId, teacherName: '', gender: b.gender, birth: b.birth, contract: b.contract,
+      career1: {}, career2: {}, career3: {},
+    };
+  }
   // 캐시에서 폴백 (교사 이름으로도 검색)
   const teacher = appData._profileById?.[teacherId];
   if (teacher) {
